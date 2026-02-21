@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Animetrics: Anime Reccomendation</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #111827;
+      color: #e5e7eb;
+      margin : 0;
+      padding: 20px;
+    }
+    
+    h1 {
+      margin-bottom: 10px;
+    }
+
+    .controls {
+      margin-bottom: 15px;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      flex-wrap: wrap;
+    }
+    .controls label {
+      font-size: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .controls input[type="text"], .controls input[type="number"], 
+    .controls select {
+      padding: 6px 8px; border-radius: 4px; border: 1px solid #4b5563;
+      background: #020617; color: #e5e7eb; font-size: 13px; 
+    } 
+    #genreSelect { 
+      min-width: 180px;
+    }
+    .hint {
+      font-size: 11px;
+      color: #9ca3af;
+    }
+    .table-container {
+      border-radius: 8px; border: 1px solid #4b5563; overflow: hidden;
+      background: #020617;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+    thead {
+      background: #111827;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    th, td {
+      padding: 8px 10px;
+      text-align: left;
+      border-bottom: 1px solid #1f2937;
+    }
+    th {
+      font-weight: 600;
+      color: #9ca3af;
+      white-space: nowrap;
+    }
+    tbody tr:nth-child(even) {
+      background: #020617;
+    }
+    tbody tr:nth-child(odd) {
+      background: #030712;
+    }
+    tbody tr:hover {
+      background: #1f2937;
+    }
+    .score-cell {
+      font-weight: 600;
+    }
+    .small-text {
+      font-size: 12px;
+      color: #9ca3af;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 6px;
+      margin: 0 2px 2px 0;
+      border-radius: 999px;
+      background: #0f172a;
+      color: #e5e7eb;
+      font-size: 11px;
+      border: 1px solid #1f2937;
+    }
+
+    .meta {
+      font-size: 12px;
+      color: #9ca3af;
+    }
+
+    #ratingChart,
+    #boxplotChart,
+    #scatterChart,
+    #treemapChart {
+      width: 100%;
+      min-height: 420px;
+      padding: 10px 0;
+      display: block;
+    }
+
+    .treemap-genre-row {
+      display: flex;
+      gap: 4px;
+    }
+
+    .treemap-genre-row select {
+      min-width: 130px;
+    }
+
+  </style>
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/vega-tooltip@0.32.0/build/vega-tooltip.css"
+  />
+</head>
+<body>
+  <h1>Animetrics: Anime Recommendation Dashboard</h1>
+  <p class="meta">
+    Showing up to 20 titles. You can use the search bar & filters find what you may enjoy! 
+    (sorted in descending order by MAL score).
+  </p>
+
+  <div class="controls">
+    <label>
+      Search title
+      <input type="text" id="searchInput" placeholder="ex. naruto, pokemon, etc. " />
+    </label>
+
+    <label>
+      Genre (up to 3)
+      <select id="genreSelect" multiple size="5">
+        <option value="">Any</option>
+      </select>
+      <span class="hint"> Use Ctrl/Cmd + click to select multiple genres</span>
+    </label>
+
+    <label>
+      Type
+      <select id="typeSelect">
+        <option value="">Any</option>
+        <option value="tv">TV</option>
+        <option value="movie">Movie</option>
+        <option value="ova">OVA</option>
+        <option value="ona">ONA</option>
+        <option value="special">Special</option>
+        <option value="music">Music</option>
+      </select>
+    </label>
+
+    <label>
+      Max number of episodes
+      <input type="number" id="maxEpisodesInput" min="1" placeholder="ex: 12" />
+    </label>
+
+    <label>
+      Treemap genres (3)
+      <div class="treemap-genre-row">
+        <select id="treemapGenre1"></select>
+        <select id="treemapGenre2"></select>
+        <select id="treemapGenre3"></select>
+      </div>
+      <span class="hint">Top 5 titles per selected genre </span>
+    </label>
+
+    <span id="resultCount" class="meta"></span>
+  </div>
+
+  <div class="table-container">
+    <table>
+      <thead>
+        <tr>
+          <th>English Title</th>
+          <th>Original Title</th>
+          <th>Type</th>
+          <th>Score</th>
+          <th>Total User Scores</th>
+          <th>Episodes</th>
+          <th>Start Year</th>
+          <th>Genres</th>
+          <th>Demographic</th>
+          <th>Studios</th>
+        </tr>
+      </thead>
+      <tbody id="animeTableBody"></tbody>
+    </table>
+  </div>
+
+ 
+  <h2 style="margin-top: 32px;">Average Anime Rating Over Time</h2>
+  <p class="meta">
+    Average MyAnimeList score per year, seperated by anime type (TV, Movie, OVA),
+    with a dashed trend line to represent all anime. Hoverable tooltip for details.
+  </p>
+  <div id="ratingChart"></div>
+
+ 
+  <h2 style="margin-top: 32px;">Distribution of User Scores by Type (Boxplot)</h2>
+  <p class="meta">
+    Boxplot of average user scores by anime type (TV, Movie, etc.). Updates with search & filters.
+  </p>
+  <div id="boxplotChart"></div>
+
+ 
+  <h2 style="margin-top: 32px;">Average User Score vs. Total Number of User Scores(Scatterplot)</h2>
+  <p class="meta">
+    Compares average MAL user score to total number of MAL user scores. Color encodes episode type. 
+    Updates with table filters & search. Find a hidden gem!
+  </p>
+  <div id="scatterChart"></div>
+
+  <h2 style="margin-top: 32px;">Top 5 Anime per Genre (Treemap)</h2>
+  <p class="meta">
+    Shows the top 5 titles ranked by average user score for each of the selected genres (3 max). 
+    Ranking in genre (by avg. user score) title are visible. Hoverable tooltips
+    display more info.
+  </p>
+  <div id="treemapChart"></div>
+
+
+
+  <script src="https://cdn.jsdelivr.net/npm/vega@5"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-lite@5"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-tooltip@0.32.0/build/vega-tooltip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-embed@6"></script>
+
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+
+  <script>
+    (function() {
+
+      const PAGE_SIZE = 20;
+      const tbody = document.getElementById("animeTableBody");
+      const searchInput = document.getElementById("searchInput");
+      const genreSelect = document.getElementById("genreSelect");
+      const typeSelect = document.getElementById("typeSelect");
+      const maxEpisodesInput = document.getElementById("maxEpisodesInput");
+      const resultCount = document.getElementById("resultCount");
+      const treemapGenre1 = document.getElementById("treemapGenre1");
+      const treemapGenre2 = document.getElementById("treemapGenre2");
+      const treemapGenre3 = document.getElementById("treemapGenre3");
+      const vegaTooltipOptions = { theme: "dark" };
+
+      let allAnime = [];
+      let genreLabelMap = {}; 
+
+
+
+      function formatNumber(num) {
+        if (!num && num !== 0) return "";
+        return Number(num).toLocaleString("en-US");
+      }
+
+      function sortByScore(rows) {
+        return [...rows].sort((a, b) => (b.score || 0) - (a.score || 0));
+      }
+
+      function cleanGenre(raw) {
+        if (!raw) return null;
+        let g = String(raw).trim().replace(/[\[\]]/g, "").replace(/\s+/g, " ");
+        if (!g) 
+        return null;
+      
+        return {
+          key: g.toLowerCase(),
+          label: g
+            .split(" ")
+            .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+            .join(" ")
+        };
+      }
+
+      function renderTable(rows) {
+        tbody.innerHTML = "";
+        rows.slice(0, PAGE_SIZE).forEach(row => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td>
+              <div>${row.title_english || row.title}</div>
+              <div class="small-text">${row.type?.toUpperCase() || ""}</div>
+            </td>
+            <td>${row.title_japanese || row.title}</td>
+            <td>${row.type?.toUpperCase() || ""}</td>
+            <td class="score-cell">${row.score != null ? row.score.toFixed(1) : ""}</td>
+            <td>${formatNumber(row.members)}</td>
+            <td>${row.episodes || ""}</td>
+            <td>${row.start_year || ""}</td>
+            <td>${row.genresArray.map(g => `<span class="pill">${g}</span>`).join("")}</td>
+            <td>${row.demographicsArray.map(d => `<span class="pill">${d}</span>`).join("")}</td>
+            <td>${row.studiosArray.slice(0,2).map(s => `<span class="pill">${s}</span>`).join("")}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+        resultCount.textContent = `${rows.length} matches (showing ${Math.min(rows.length,20)})`;
+      }
+
+      function renderRatingChart(rows) {
+        const validRows = rows.filter(r => r.score && r.start_year);
+        const chartData = validRows.map(r => ({
+          year: r.start_year,
+          score: r.score,
+          type_group: r.type?.toLowerCase() || "other",
+          anime_id: r.anime_id
+        }));
+
+        const spec = {
+          $schema: "https://vega.github.io/schema/vega-lite/v5.json",
+          width: "container",
+          height: 350,
+          data: { values: chartData },
+          layer: [
+            {
+              transform: [{
+                filter: "datum.type_group == 'tv' || datum.type_group == 'movie' || datum.type_group == 'ova'"
+              }],
+              mark: { type: "line", point: { filled: true, size: 80 } },
+              encoding: {
+                x: { field: "year", type: "ordinal", title: "Year" },
+                y: { aggregate: "mean", field: "score", type: "quantitative", title: "Avg Score" },
+                color: {
+                  field: "type_group",
+                  scale: {
+                    domain: ["tv", "movie", "ova"],
+                    range: ["#60a5fa", "#f97316", "#a855f7"]
+                  },
+                  title: "Type"
+                },
+                tooltip: [
+                  { field: "year", type: "ordinal", title: "Year" },
+                  { field: "type_group", type: "nominal", title: "Type" },
+                  { aggregate: "mean", field: "score", type: "quantitative", title: "Avg Score", format: ".2f" },
+                  { aggregate: "count", field: "anime_id", title: "# of Titles" }
+                ]
+              }
+            },
+            {
+              mark: { type: "line", strokeDash: [4, 4], strokeWidth: 2, color: "#9ca3af" },
+              encoding: {
+                x: { field: "year", type: "ordinal", title: "Year" },
+                y: { aggregate: "mean", field: "score", type: "quantitative", title: "Overall Avg Score" },
+                tooltip: [
+                  { field: "year", type: "ordinal", title: "Year" },
+                  { aggregate: "mean", field: "score", type: "quantitative", title: "Overall Avg", format: ".2f" },
+                  { aggregate: "count", field: "anime_id", title: "# of Titles (All Types)" }
+                ]
+              }
+            }
+          ]
+        };
+
+        vegaEmbed("#ratingChart", spec, { actions: false, tooltip: vegaTooltipOptions })
+      }
+
+      function renderBoxplot(rows) {
+        const container = document.getElementById("boxplotChart");
+        if (!container) return;
+
+        const valid = rows.filter(r =>
+          r.score != null &&
+          r.type != null &&
+          String(r.type).trim() !== ""
+        );
+
+        if (!valid.length) {
+          container.innerHTML = '<p class="meta">No data for current filters.</p>';
+          return;
+        }
+
+        const boxData = valid.map(r => ({
+          type: String(r.type).trim(),
+          score: Number(r.score)
+        }));
+
+        const spec = {
+          $schema: "https://vega.github.io/schema/vega-lite/v5.json",
+          title: "Distribution of Ratings by Type (Boxplot)",
+          width: "container",
+          height: 420,
+          data: { values: boxData },
+          layer: [
+            {
+              mark: { type: "boxplot", extent: 1.5 },
+              encoding: {
+                x: {
+                  field: "type",
+                  type: "nominal",
+                  title: "Type",
+                  axis: { labelAngle: 0 }
+                },
+                y: {
+                  field: "score",
+                  type: "quantitative",
+                  title: "Rating Score",
+                  scale: { domain: [0, 10] }
+                },
+                color: {
+                  field: "type",
+                  type: "nominal",
+                  legend: { title: "Type" }
+                },
+                tooltip: [
+                  { field: "type", title: "Type" },
+                  { aggregate: "min", field: "score", title: "Min" },
+                  { aggregate: "q1", field: "score", title: "Q1" },
+                  { aggregate: "median", field: "score", title: "Median" },
+                  { aggregate: "q3", field: "score", title: "Q3" },
+                  { aggregate: "max", field: "score", title: "Max" }
+                ]
+              }
+            },
+            {
+              mark: { type: "point", size: 35, opacity: 0.5 },
+              transform: [{ calculate: "random() * 0.6 - 0.3", as: "jitter" }],
+              encoding: {
+                x: {
+                  field: "type",
+                  type: "nominal",
+                  title: "Type",
+                  axis: { labelAngle: 0 }
+                },
+                xOffset: { field: "jitter" },
+                y: { field: "score", type: "quantitative" },
+                color: { field: "type", type: "nominal" },
+                tooltip: [
+                  { field: "type", title: "Type" },
+                  { field: "score", title: "Score" }
+                ]
+              }
+            }
+          ]
+        };
+
+        vegaEmbed("#boxplotChart", spec, { actions: false, tooltip: vegaTooltipOptions })
+          .then(() => console.log("Boxplot rendered ✅"))
+          .catch(err => console.error("Boxplot error:", err));
+      }
+
+      /* scatterplot w/ dynamic updating from table */
+      function renderScatter(rows) {
+        const container = document.getElementById("scatterChart");
+        if (!container) return;
+
+        const valid = rows.filter(r =>
+          r.score != null &&
+          r.members != null &&
+          !Number.isNaN(Number(r.score)) &&
+          !Number.isNaN(Number(r.members))
+        );
+
+        if (!valid.length) {
+          container.innerHTML = '<p class="meta">No data for current filters.</p>';
+          return;
+        }
+
+        const scatterData = valid.map(r => ({
+          type: String(r.type || "Unknown").trim(),
+          score: Number(r.score),
+          members: Number(r.members),
+          title: r.title_english || r.title || "",
+          year: r.start_year || ""
+        }));
+
+        const spec = {
+          $schema: "https://vega.github.io/schema/vega-lite/v5.json",
+          title: "Average Score vs. Total Rankings",
+          width: "container",
+          height: 420,
+          data: { values: scatterData },
+          mark: { type: "circle", opacity: 0.6 },
+          encoding: {
+            x: {
+              field: "members",
+              type: "quantitative",
+              title: "Total Number of Rankings (Members)",
+              scale: { type: "log" }
+            },
+            y: {
+              field: "score",
+              type: "quantitative",
+              title: "Average Score",
+              scale: { domain: [0, 10] }
+            },
+            color: {
+              field: "type",
+              type: "nominal",
+              title: "Type"
+            },
+            tooltip: [
+              { field: "title", title: "Title" },
+              { field: "type", title: "Type" },
+              { field: "score", title: "Score", format: ".2f" },
+              { field: "members", title: "Total Rankings", format: ",.0f" },
+              { field: "year", title: "Year" }
+            ]
+          }
+        };
+
+        vegaEmbed("#scatterChart", spec, { actions: false, tooltip: vegaTooltipOptions })
+          .then(() => console.log("Scatterplot rendered ✅"))
+          .catch(err => console.error("Scatter error:", err));
+      }
+
+      /* vega treemap */
+      function renderTreemap(rowsForTreemap) {
+        const container = document.getElementById("treemapChart");
+        if (!container) return;
+
+        const selectedGenreKeys = [
+          treemapGenre1.value,
+          treemapGenre2.value,
+          treemapGenre3.value
+        ].filter((v, i, arr) => v && arr.indexOf(v) === i);
+
+        if (!rowsForTreemap.length) {
+          container.innerHTML = '<p class="meta">No data for current filters.</p>';
+          return;
+        }
+
+        if (!selectedGenreKeys.length) {
+          container.innerHTML = '<p class="meta">Select at least one genre for the treemap.</p>';
+          return;
+        }
+
+        const nodes = [];
+        nodes.push({ id: "root", parent: null });
+
+        selectedGenreKeys.forEach(key => {
+          const label = genreLabelMap[key] || key;
+          nodes.push({
+            id: `g_${key}`,
+            parent: "root",
+            genre: label
+          });
+        });
+
+        const byGenre = {};
+        rowsForTreemap.forEach(row => {
+          const keys = row.genreKeysArray || [];
+          selectedGenreKeys.forEach(key => {
+            if (keys.includes(key)) {
+              if (!byGenre[key]) byGenre[key] = [];
+              byGenre[key].push(row);
+            }
+          });
+        });
+
+        selectedGenreKeys.forEach(key => {
+          const label = genreLabelMap[key] || key;
+          const list = (byGenre[key] || [])
+            .slice()
+            .sort((a, b) => (b.score || 0) - (a.score || 0))
+            .slice(0, 5);
+
+          list.forEach((row, idx) => {
+            const englishTitle = row.title_english || row.title || "";
+            nodes.push({
+              id: `leaf_${key}_${row.anime_id}_${idx}`,
+              parent: `g_${key}`,
+              genre: label,
+              genre_key: key,
+              title: englishTitle,
+              rank: idx + 1,
+              year: row.start_year || "",
+              episodes: row.episodes != null ? row.episodes : "",
+              score: row.score || 0,
+              value: row.score || 0
+            });
+          });
+        });
+
+        if (nodes.length <= 1) {
+          container.innerHTML = '<p class="meta">No matching titles for the selected genres.</p>';
+          return;
+        }
+
+        const spec = {
+          $schema: "https://vega.github.io/schema/vega/v5.json",
+          width: 800,
+          height: 400,
+          autosize: { type: "fit", contains: "padding" },
+          background: "#020617",
+          data: [
+            {
+              name: "tree",
+              values: nodes,
+              transform: [
+                { type: "stratify", key: "id", parentKey: "parent" },
+                {
+                  type: "treemap",
+                  field: "value",
+                  sort: { field: "value", order: "descending" },
+                  size: [{ signal: "width" }, { signal: "height" }],
+                  paddingInner: 2,
+                  paddingOuter: 2,
+                  round: true
+                }
+              ]
+            }
+          ],
+          scales: [
+            {
+              name: "color",
+              type: "ordinal",
+              domain: { data: "tree", field: "genre" },
+              range: { scheme: "category10" }
+            }
+          ],
+          legends: [
+            {
+              fill: "color",
+              title: "Genre",
+              orient: "right",
+              labelColor: "#e5e7eb",
+              titleColor: "#e5e7eb"
+            }
+          ],
+          marks: [
+            {
+              type: "rect",
+              from: { data: "tree" },
+              encode: {
+                enter: {
+                  stroke: { value: "#111827" },
+                  strokeWidth: { value: 1 }
+                },
+                update: {
+                  x: { field: "x0" },
+                  y: { field: "y0" },
+                  x2: { field: "x1" },
+                  y2: { field: "y1" },
+                  fill: [
+                    { test: "datum.parent === null", value: "#020617" },
+                    { test: "datum.parent === 'root'", value: "#020617" },
+                    { scale: "color", field: "genre" }
+                  ],
+                  tooltip: {
+                    signal:
+                      "!datum.children && datum.parent && datum.parent !== 'root' ? " +
+                      "'Genre: ' + datum.genre + '\\n' +" +
+                      "'Rank: ' + datum.rank + '\\n' +" +
+                      "'Title: ' + datum.title + '\\n' +" +
+                      "'Year: ' + datum.year + '\\n' +" +
+                      "'Episodes: ' + datum.episodes + '\\n' +" +
+                      "'Score: ' + format(datum.score, '0.0')" +
+                      " : ''"
+                  }
+                }
+              }
+            },
+            {
+              type: "text",
+              from: { data: "tree" },
+              encode: {
+                update: {
+                  x: { signal: "datum.x0 + 4" },
+                  y: { signal: "datum.y0 + 12" },
+                  align: { value: "left" },
+                  baseline: { value: "top" },
+                  fill: { value: "white" },
+                  fontSize: { value: 10 },
+                  text: {
+                    signal:
+                      "!datum.children && datum.parent && datum.parent !== 'root' ?" +
+                      " datum.rank + '. ' + datum.title : ''"
+                  },
+                  limit: { signal: "datum.x1 - datum.x0 - 8" }
+                }
+              }
+            }
+          ]
+        };
+
+        vegaEmbed("#treemapChart", spec, { actions: false, tooltip: vegaTooltipOptions })
+          .then(() => console.log("Treemap rendered ✅"))
+          .catch(err => console.error("Treemap error:", err));
+      }
+
+      /* populate genre dropdowns */
+      function populateGenres() {
+        const map = new Map();
+        allAnime.forEach(r => {
+          (r.genreKeysArray || []).forEach((k, idx) => {
+            const label = r.genresArray[idx];
+            if (k && label && !map.has(k)) {
+              map.set(k, label);
+            }
+          });
+        });
+
+        genreLabelMap = Object.fromEntries(map);
+        const entries = [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+
+        // main multi-select
+        genreSelect.innerHTML = '<option value="">Any</option>';
+        entries.forEach(([key, label]) => {
+          const opt = document.createElement("option");
+          opt.value = key;
+          opt.textContent = label;
+          genreSelect.appendChild(opt);
+        });
+
+        // treemap selects
+        [treemapGenre1, treemapGenre2, treemapGenre3].forEach(sel => {
+          sel.innerHTML = "";
+          entries.forEach(([key, label]) => {
+            const opt = document.createElement("option");
+            opt.value = key;
+            opt.textContent = label;
+            sel.appendChild(opt);
+          });
+        });
+
+        const keySet = new Set(entries.map(([k]) => k));
+        treemapGenre1.value = keySet.has("action") ? "action" : (entries[0]?.[0] || "");
+        treemapGenre2.value = keySet.has("romance") ? "romance" : (entries[1]?.[0] || treemapGenre1.value);
+        treemapGenre3.value = keySet.has("comedy") ? "comedy" : (entries[2]?.[0] || treemapGenre2.value || treemapGenre1.value);
+      }
+
+      /* filters */
+      function applyFilters() {
+        if (!allAnime.length) return;
+
+        let rows = [...allAnime];          // table + line + boxplot + scatter (search + filters)
+        let treemapRows = [...allAnime];   // treemap (filters only, no search)
+
+        const term = searchInput.value.trim().toLowerCase();
+        const selectedGenres = Array.from(genreSelect.selectedOptions)
+          .map(o => o.value)
+          .filter(Boolean);
+        const typeTerm = typeSelect.value.trim().toLowerCase();
+        const maxEpVal = maxEpisodesInput.value.trim();
+        const maxEp = maxEpVal ? Number(maxEpVal) : null;
+
+        if (term) {
+          rows = rows.filter(r => {
+            const english = String(r.title_english || r.title || "").toLowerCase();
+            const original = String(r.title || r.title_japanese || "").toLowerCase();
+            return english.includes(term) || original.includes(term);
+          });
+        }
+
+        function applyNonSearchFilters(arr) {
+          let res = [...arr];
+
+          if (selectedGenres.length) {
+            res = res.filter(r =>
+              selectedGenres.every(g => r.genreKeysArray.includes(g))
+            );
+          }
+
+          if (typeTerm) {
+            res = res.filter(r => String(r.type || "").toLowerCase() === typeTerm);
+          }
+
+          if (maxEp !== null && !Number.isNaN(maxEp)) {
+            res = res.filter(r => {
+              const ep = Number(r.episodes);
+              if (Number.isNaN(ep)) return false;
+              return ep <= maxEp;
+            });
+          }
+
+          return res;
+        }
+
+        rows = applyNonSearchFilters(rows);
+        treemapRows = applyNonSearchFilters(treemapRows);
+
+        const sorted = sortByScore(rows);
+        renderTable(sorted);
+        renderRatingChart(sorted);
+        renderBoxplot(sorted);
+        renderScatter(sorted);
+
+        const treemapSorted = sortByScore(treemapRows);
+        renderTreemap(treemapSorted);
+      }
+
+      /* load data, use papa parse  */
+      function loadData() {
+        Papa.parse("anime.csv", {
+          download: true,
+          header: true,
+          dynamicTyping: true,
+          skipEmptyLines: true,
+          complete: result => {
+            console.log(result.data.length);
+
+            allAnime = result.data.map(r => {
+              const rawGenres = r.genres
+                ? String(r.genres).split(",").map(g => g.trim()).filter(Boolean)
+                : [];
+
+              const genresArray = [];
+              const genreKeysArray = [];
+
+              rawGenres.forEach(raw => {
+                const cleaned = cleanGenre(raw);
+                if (!cleaned) return;
+                if (!genreKeysArray.includes(cleaned.key)) {
+                  genreKeysArray.push(cleaned.key);
+                  genresArray.push(cleaned.label);
+                }
+              });
+
+              return {
+                anime_id: r.anime_id,
+                title: r.title,
+                title_english: r.title_english,
+                title_japanese: r.title_japanese,
+                type: r.type,
+                score: r.score,
+                members: r.members,
+                episodes: r.episodes,
+                start_year: r.start_year,
+                genresArray,
+                genreKeysArray,
+                demographicsArray: r.demographics
+                  ? String(r.demographics).split(",").map(d => d.trim()).filter(Boolean)
+                  : [],
+                studiosArray: r.studios
+                  ? String(r.studios).split(",").map(s => s.trim()).filter(Boolean)
+                  : []
+              };
+            });
+
+            console.log("First anime row:", allAnime[0]);
+            populateGenres();
+            applyFilters();
+          },
+          error: err => {
+            console.error("Error loading CSV:", err);
+            resultCount.textContent = "Error loading data.";
+          }
+        });
+      }
+
+      loadData();
+
+      // live updating
+      searchInput.addEventListener("input", applyFilters);
+      genreSelect.addEventListener("change", applyFilters);
+      typeSelect.addEventListener("change", applyFilters);
+      maxEpisodesInput.addEventListener("input", applyFilters);
+      treemapGenre1.addEventListener("change", applyFilters);
+      treemapGenre2.addEventListener("change", applyFilters);
+      treemapGenre3.addEventListener("change", applyFilters);
+    })();
+  </script>
+</body>
+</html>
